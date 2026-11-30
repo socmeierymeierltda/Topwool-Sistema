@@ -67,7 +67,8 @@ SI = {"1", "yes", "si", "true", "on", "factura", "checked"}
 INTERNOS = ("_wc_", "wc_", "_wcpdf", "is_vat_exempt", "_order_", "_new_order", "_recorded", "_download", "_cart",
             "_shipping_hash", "_stripe", "_paypal", "_transaction", "_customer_user", "_billing_address_index",
             "_shipping_address_index", "_edit_lock", "_prices_include", "_created_via", "_date_", "_paid_date",
-            "_completed_date", "_order_key", "_payment", "flow", "_flow", "woocommerce_", "_woo")
+            "_completed_date", "_order_key", "_payment", "flow", "_flow", "woocommerce_", "_woo", "ga_tracked",
+            "_ga_", "mailchimp", "_mailchimp", "_fb", "_pys", "_omnisend", "_klaviyo")
 RUT_RE = re.compile(r"\b\d{1,2}\.?\d{3}\.?\d{3}-?[\dkK]\b")
 
 
@@ -93,11 +94,35 @@ def datos_extra(order):
     return out
 
 
-def factura(order):
+def campos_factura(aj):
+    """«additional_wooccm1=Razón social, …» → {clave: etiqueta}: campos del checkout que se llenan al pedir factura."""
+    out = {}
+    for par in (aj or {}).get("campos_factura", "").split(","):
+        if "=" in par:
+            k, v = [x.strip() for x in par.split("=", 1)]
+            if k:
+                out[k.lower().lstrip("_")] = v
+    return out
+
+
+def factura(order, aj=None):
     """¿El cliente pidió factura? Busca en los campos extra del checkout (meta_data), la empresa y la nota.
     Devuelve None o {"seguro": bool, "datos": [(etiqueta, valor)], "resumen": str}."""
     seguro, datos = False, []
     vistos = set()
+    propios = campos_factura(aj)
+    llenos = 0
+    for m in order.get("meta_data") or []:   # campos de factura configurados (Checkout Manager de la web)
+        k = str(m.get("key") or "").lower().lstrip("_")
+        if k in propios:
+            texto = _texto_meta(m.get("value")).strip()
+            if texto:
+                llenos += 1
+                if propios[k] not in vistos:
+                    datos.append((propios[k], texto))
+                    vistos.add(propios[k])
+    if llenos >= 2:
+        seguro = True
     for m in order.get("meta_data") or []:
         k = _sin_tildes(str(m.get("key") or "").lower())
         if k.startswith(INTERNOS):
@@ -130,7 +155,8 @@ def factura(order):
     nota = _sin_tildes((order.get("customer_note") or "").lower())
     if re.search(r"\bfactura", nota):
         seguro = True
-    if not seguro and not any(e in ("Razón social", "Giro") for e, _ in datos) and not (bi.get("company") and "rut" in nota):
+    if not seguro and not llenos and not any(e in ("Razón social", "Giro") for e, _ in datos) \
+            and not (bi.get("company") and "rut" in nota):
         return None
     return {"seguro": seguro, "datos": datos,
             "resumen": "Pide factura" + (": " + " · ".join(f"{e} {v}" for e, v in datos) if datos else "")}
@@ -154,8 +180,8 @@ def preparar(order, aj, por_id, por_sku):
         "pago": pago,
         "pago_titulo": order.get("payment_method_title", ""),
         "nota_cliente": order.get("customer_note", ""),
-        "factura": factura(order),
-        "extra": datos_extra(order),
+        "factura": factura(order, aj),
+        "extra": [(campos_factura(aj).get(k.lower(), k), v) for k, v in datos_extra(order)],
         "sin_equivalencia": [t for t, ok in lineas if not ok],
         "fila": {
             "Documento": "",

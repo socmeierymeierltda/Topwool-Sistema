@@ -77,6 +77,9 @@ DEFAULTS = {
     # Cobranza
     "vendedores": "javier=javier, maria de los angeles=maria, mariajesus=jesu, manuel=manuel, cris=cris",
     "palabras_pagado": "efect, efectivo, pagado",
+    # campos del checkout de la web (WooCommerce Checkout Manager) que el cliente llena cuando pide factura
+    "campos_factura": ("additional_wooccm1=Razón social, additional_wooccm2=Giro, additional_wooccm3=Dirección facturación, "
+                       "additional_wooccm4=RUT"),
     "vendedor_por_cliente": "web=jesu, cura=tía leo, curtidos rivera=santiago",
     "link_fedex": "https://www.fedex.com/fedextrack/?trknbr={n}",
     "link_blue": "https://www.blue.cl/seguimiento/?n_seguimiento={n}",
