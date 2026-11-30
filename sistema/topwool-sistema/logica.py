@@ -64,6 +64,35 @@ def empresa_sugerida(order, aj):
 SI = {"1", "yes", "si", "true", "on", "factura", "checked"}
 
 
+INTERNOS = ("_wc_", "wc_", "_wcpdf", "is_vat_exempt", "_order_", "_new_order", "_recorded", "_download", "_cart",
+            "_shipping_hash", "_stripe", "_paypal", "_transaction", "_customer_user", "_billing_address_index",
+            "_shipping_address_index", "_edit_lock", "_prices_include", "_created_via", "_date_", "_paid_date",
+            "_completed_date", "_order_key", "_payment", "flow", "_flow", "woocommerce_", "_woo")
+RUT_RE = re.compile(r"\b\d{1,2}\.?\d{3}\.?\d{3}-?[\dkK]\b")
+
+
+def _texto_meta(v):
+    """Los plugins guardan a veces {"value": "Factura", "label": ...} o listas: pasarlo a texto."""
+    if isinstance(v, dict):
+        return " ".join(_texto_meta(x) for x in v.values())
+    if isinstance(v, (list, tuple)):
+        return " ".join(_texto_meta(x) for x in v)
+    return "" if v is None else str(v)
+
+
+def datos_extra(order):
+    """Campos extra del pedido (los del checkout), sin los internos de WooCommerce: [(clave, valor)]."""
+    out = []
+    for m in order.get("meta_data") or []:
+        k = str(m.get("key") or "")
+        if not k or k.lower().startswith(INTERNOS):
+            continue
+        v = _texto_meta(m.get("value")).strip()
+        if v and len(v) < 300:
+            out.append((k.lstrip("_"), v))
+    return out
+
+
 def factura(order):
     """¿El cliente pidió factura? Busca en los campos extra del checkout (meta_data), la empresa y la nota.
     Devuelve None o {"seguro": bool, "datos": [(etiqueta, valor)], "resumen": str}."""
@@ -71,22 +100,31 @@ def factura(order):
     vistos = set()
     for m in order.get("meta_data") or []:
         k = _sin_tildes(str(m.get("key") or "").lower())
-        v = m.get("value")
-        if not isinstance(v, (str, int, float)) or k.startswith(("_wc_order_attribution", "_wcpdf", "is_vat_exempt")):
+        if k.startswith(INTERNOS):
             continue
-        vt = _sin_tildes(str(v).strip().lower())
-        if not vt:
+        texto = _texto_meta(m.get("value")).strip()
+        vt = _sin_tildes(texto.lower())
+        if not vt or len(vt) > 300:
             continue
-        if "factura" in k and vt in SI or ("factura" in vt and any(x in k for x in ("tipo", "doc", "comprobante", "boleta", "factura"))):
+        # «Factura» elegido en cualquier campo (tipo de documento, select, radio…) o casilla «factura» marcada
+        if vt.startswith("factura") or re.search(r"\bfactura( electronica)?\b", vt) and not re.search(r"\bboleta\b", vt) \
+                or ("factura" in k and vt in SI):
             seguro = True
         for clave, etiqueta in (("rut", "RUT"), ("razon", "Razón social"), ("giro", "Giro"), ("empresa", "Empresa"),
                                 ("direccion_fact", "Dirección facturación"), ("correo_fact", "Correo facturación")):
             if clave in k and etiqueta not in vistos and vt not in SI:
-                datos.append((etiqueta, str(v).strip()))
+                datos.append((etiqueta, texto))
                 vistos.add(etiqueta)
                 if clave in ("razon", "giro"):
                     seguro = True
+        if "RUT" not in vistos and RUT_RE.search(texto):
+            datos.append(("RUT", RUT_RE.search(texto).group(0)))
+            vistos.add("RUT")
     bi = order.get("billing") or {}
+    for campo, v in bi.items():
+        vt = _sin_tildes(str(v or "").lower())
+        if campo not in ("first_name", "last_name", "email") and vt.startswith("factura"):
+            seguro = True
     if bi.get("company") and "Razón social" not in vistos and "Empresa" not in vistos:
         datos.append(("Empresa", bi["company"]))
     nota = _sin_tildes((order.get("customer_note") or "").lower())
@@ -117,6 +155,7 @@ def preparar(order, aj, por_id, por_sku):
         "pago_titulo": order.get("payment_method_title", ""),
         "nota_cliente": order.get("customer_note", ""),
         "factura": factura(order),
+        "extra": datos_extra(order),
         "sin_equivalencia": [t for t, ok in lineas if not ok],
         "fila": {
             "Documento": "",

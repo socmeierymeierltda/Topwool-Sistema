@@ -25,6 +25,8 @@
   </div>
   {% if p.nota_cliente %}<div class="nota" style="margin-bottom:10px">Nota del cliente: {{ p.nota_cliente }}</div>{% endif %}
   {% if p.factura %}<div class="nota" style="margin-bottom:10px;background:#eef2f8;border-color:#c9d6ea">🧾 <b>{{ 'El cliente pidió factura' if p.factura.seguro else 'Puede que pida factura (puso empresa)' }}</b>{% for e, v in p.factura.datos %}<br>{{ e }}: <b>{{ v }}</b>{% endfor %}<br><span class="sub" style="font-size:12px;margin:0">Esto no se envía al Drive.</span></div>{% endif %}
+  {% if p.extra %}<details style="margin:-4px 0 10px;font-size:13px"><summary class="sub" style="cursor:pointer;margin:0">Datos extra que llenó el cliente ({{ p.extra|length }})</summary>
+    <div style="margin-top:4px">{% for k, v in p.extra %}<div><span class="sub" style="margin:0">{{ k }}:</span> {{ v }}</div>{% endfor %}</div></details>{% endif %}
   <div class="grilla">
     <div class="campo c3"><label>Cliente</label><input name="Cliente" value="{{ p.fila.Cliente }}"></div>
     <div class="campo c2"><label>Teléfono</label><input name="Telefono" value="{{ p.fila.Telefono }}"></div>
