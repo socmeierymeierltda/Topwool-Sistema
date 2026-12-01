@@ -9,23 +9,24 @@ from demo import PEDIDOS_DEMO
 
 class _ClienteConReintentos(httpx.Client):
     """El hosting de topwool.cl a veces responde 503/429 cuando recibe muchas consultas seguidas:
-    se espera un poco y se reintenta (hasta 5 veces) en vez de fallar."""
+    se espera un poco y se reintenta (hasta 3 veces, ~15 s en total) en vez de fallar. No más, para que
+    las pantallas no se queden colgadas si la web está caída."""
     def send(self, request, **kw):
         import random
         import time
         espera = 2
-        for intento in range(6):
+        for intento in range(4):
             try:
                 r = super().send(request, **kw)
             except (httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError):
-                if intento == 5:
+                if intento == 3:
                     raise
             else:
-                if r.status_code not in (429, 502, 503, 504) or intento == 5:
+                if r.status_code not in (429, 502, 503, 504) or intento == 3:
                     return r
                 r.close()
             time.sleep(espera + random.random())
-            espera = min(espera * 2, 30)
+            espera = min(espera * 2, 8)
         return r
 
 
@@ -33,7 +34,7 @@ def _client():
     return _ClienteConReintentos(
         base_url=config.WOO_URL.rstrip("/") + "/wp-json/wc/v3/",
         auth=(config.WOO_KEY, config.WOO_SECRET),
-        timeout=40,
+        timeout=httpx.Timeout(25, connect=10),
         headers={"User-Agent": "topwool-sistema"},
     )
 
